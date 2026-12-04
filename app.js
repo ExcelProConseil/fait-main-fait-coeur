@@ -6,6 +6,25 @@
   document.querySelector("footer").innerHTML='© '+new Date().getFullYear()+' FAIT MAIN FAIT CŒUR — Confections d’articles textiles · <a href="mentions.html">Mentions légales &amp; CGV</a>';
   function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 
+  // Barre fixe en bas de l'écran sur téléphone : catégories, panier, contact (pas sur les pages d'administration)
+  if(!/^(admin|commandes|statistiques|textes|cartes)/.test(cur)){
+    var lienCat=function(id){return (cur==="boutique.html"?"":"boutique.html")+"#"+id};
+    var bm=document.createElement("nav");bm.className="barre-mob";bm.setAttribute("aria-label","Menu rapide");
+    bm.innerHTML='<div class="barre-cats" id="barre-cats" hidden></div>'+
+      '<button type="button" id="bm-cats" aria-expanded="false" aria-controls="barre-cats"><span aria-hidden="true">☰</span>Catégories</button>'+
+      '<a href="panier.html"><span aria-hidden="true">🛒</span>Panier (<span id="nb-panier2">0</span>)</a>'+
+      '<a href="contact.html"><span aria-hidden="true">✉</span>Contact</a>';
+    document.body.appendChild(bm);
+    var bc=document.getElementById("barre-cats"),bb=document.getElementById("bm-cats");
+    window.fmfcBarreCats=function(cats){
+      bc.innerHTML=cats.map(function(c){return '<a href="'+lienCat(c.id)+'">'+esc(c.titre)+'</a>'}).join("")};
+    window.fmfcBarreCats(window.CATEGORIES||[]);
+    var fermer=function(){bc.hidden=true;bb.setAttribute("aria-expanded","false")};
+    bb.onclick=function(){var o=bc.hidden;bc.hidden=!o;bb.setAttribute("aria-expanded",String(o))};
+    bc.onclick=function(e){if(e.target.closest("a"))fermer()};
+    document.addEventListener("click",function(e){if(!bm.contains(e.target))fermer()});
+  }
+
 
   // Texte simple -> HTML : paragraphes séparés par une ligne vide, **gras**, [texte](lien)
   window.fmfcTexte=function(t){
@@ -20,7 +39,7 @@
   // ----- Panier (mémorisé dans le navigateur du client) -----
   function lirePanier(){try{return (JSON.parse(localStorage.getItem("fmfc_panier"))||[]).map(function(l){l.qte=1;return l})}catch(e){return []}}
   function ecrirePanier(p){try{localStorage.setItem("fmfc_panier",JSON.stringify(p))}catch(e){}majBadge()}
-  function majBadge(){var n=lirePanier().reduce(function(s,l){return s+l.qte},0),b=document.getElementById("nb-panier");if(b)b.textContent=n}
+  function majBadge(){var n=lirePanier().reduce(function(s,l){return s+l.qte},0),b=document.getElementById("nb-panier"),b2=document.getElementById("nb-panier2");if(b)b.textContent=n;if(b2)b2.textContent=n}
   majBadge();
   var LISTE=[],DISPO={};
   function jeton(){
@@ -41,6 +60,7 @@
   var UP=(cf.supabaseUrl&&cf.supabaseUrl.indexOf("A-REMPLACER")<0)
     ? fetch(cf.supabaseUrl+"/rest/v1/univers?select=*",{headers:{apikey:cf.supabaseKey}}).then(function(r){return r.ok?r.json():[]}).catch(function(){return []})
     : Promise.resolve([]);
+  UP.then(function(rows){if(window.fmfcBarreCats)window.fmfcBarreCats(fusion(rows))});
 
   var OK=cf.supabaseUrl&&cf.supabaseUrl.indexOf("A-REMPLACER")<0;
   var IP=OK
@@ -155,7 +175,7 @@
   // Page panier
   var pe=document.getElementById("panier");
   if(pe){
-    var retrait=false,carte=null; // carte : {code, dispo} une fois vérifiée par le serveur
+    var retrait=false,carte=null,coord={nom:"",adresse:"",email:""}; // carte : {code, dispo} une fois vérifiée par le serveur
     var fmt=function(n){return n.toFixed(2).replace(".",",")+" €"};
     var rendrePanier=function(){
       var pn=lirePanier();
@@ -168,11 +188,17 @@
         '</tbody></table>'+
         '<p><label><input type="radio" name="liv" value="mr"'+(retrait?'':' checked')+'> Livraison Mondial Relay : 4 €</label><br>'+
         '<label><input type="radio" name="liv" value="at"'+(retrait?' checked':'')+'> Retrait directement à l’atelier : gratuit</label></p>'+
+        '<fieldset class="coord"><legend>Vos coordonnées (obligatoires)</legend>'+
+          '<label for="c-nom">Nom et prénom</label><input id="c-nom" autocomplete="name" maxlength="200" value="'+esc(coord.nom)+'">'+
+          '<label for="c-adresse">Adresse postale</label><textarea id="c-adresse" rows="3" autocomplete="street-address" maxlength="500">'+esc(coord.adresse)+'</textarea>'+
+          '<label for="c-email">E-mail</label><input id="c-email" type="email" autocomplete="email" maxlength="200" value="'+esc(coord.email)+'">'+
+          '<small class="muted">Ces informations servent uniquement à traiter votre commande (voir les <a href="mentions.html">mentions légales</a>).</small></fieldset>'+
         (carte?'<p>Carte cadeau <strong>'+esc(carte.code)+'</strong> appliquée : −'+fmt(reduc)+' <button class="btn alt" id="retirer-carte" type="button">Retirer</button></p>':
           '<p><label for="codecarte">Carte cadeau ou bon d’achat : saisissez votre code</label><br><span class="row"><input id="codecarte" type="text" autocomplete="off" maxlength="24" placeholder="Votre code" style="max-width:220px"> <button class="btn alt" id="appliquer" type="button">Appliquer</button></span><br><span id="retour-carte" class="muted"></span></p>')+
         '<p>Sous-total : '+fmt(sous)+'<br>Livraison : '+fmt(port)+(carte?'<br>Carte cadeau (articles uniquement) : −'+fmt(reduc):'')+'<br><strong>Total à payer : '+fmt(apayer)+'</strong></p>'+
         '<div class="row"><button class="btn" id="cb">'+(apayer===0?'Valider ma commande (réglée par carte cadeau)':'Payer par carte bancaire (CB)')+'</button></div>'+
         '<p class="muted">Paiement sécurisé par carte bancaire (CB).</p>';
+      [["c-nom","nom"],["c-adresse","adresse"],["c-email","email"]].forEach(function(x){var e=document.getElementById(x[0]);if(e)e.oninput=function(){coord[x[1]]=e.value}});
       var ba=document.getElementById("appliquer"),br=document.getElementById("retirer-carte");
       if(br)br.onclick=function(){carte=null;rendrePanier()};
       if(ba)ba.onclick=function(){
@@ -192,6 +218,10 @@
         if(b.dataset.a==="p")p[i].qte++;else if(b.dataset.a==="m")p[i].qte--;else p[i].qte=0;
         ecrirePanier(p.filter(function(l){return l.qte>0}));rendrePanier()}});
       var payer=function(){
+        var nom=coord.nom.trim(),adr=coord.adresse.trim(),mail=coord.email.trim();
+        var manque=!nom?"c-nom":!adr?"c-adresse":!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)?"c-email":null;
+        if(manque){alert(manque==="c-email"?"Merci d’indiquer une adresse e-mail valide.":"Merci de remplir vos coordonnées : nom et prénom, adresse postale et e-mail.");
+          var ch=document.getElementById(manque);if(ch)ch.focus();return}
         var b=document.getElementById("cb");if(b)b.disabled=true;
         var ref="FMFC-"+Date.now().toString(36).toUpperCase().slice(-5)+Math.random().toString(36).slice(2,5).toUpperCase();
         var tk=jeton();
@@ -200,7 +230,7 @@
         fetch(CONFIG.supabaseUrl+"/rest/v1/commandes",{method:"POST",
           headers:{apikey:CONFIG.supabaseKey,"Content-Type":"application/json",Prefer:"return=minimal"},
           body:JSON.stringify({reference:ref,token:tk,articles:pn.map(function(l){return {id:l.id,nom:l.nom,prix:l.prix,image:l.image||""}}),sous_total:sous,livraison:port,total:total,
-            mode_livraison:retrait?"Retrait à l’atelier":"Mondial Relay"})})
+            mode_livraison:retrait?"Retrait à l’atelier":"Mondial Relay",client:nom,adresse:adr,email:mail})})
           .then(function(r){return r.ok?null:r.json().catch(function(){return {}})})
           .then(function(err){
             if(err){

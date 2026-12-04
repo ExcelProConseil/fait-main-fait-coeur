@@ -2,6 +2,7 @@
 // 1) { reference, token }  -> crée le paiement SumUp et renvoie l'adresse de la page de paiement.
 // 2) webhook SumUp { event_type, id } -> vérifie auprès de SumUp, puis passe la commande en « Payée ».
 // Secrets à définir dans Supabase : SUMUP_API_KEY, SUMUP_MERCHANT_CODE.
+// Facultatif (e-mail à Isabelle à chaque commande payée) : RESEND_API_KEY, NOTIF_FROM, NOTIF_TO.
 // SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY sont fournis automatiquement par Supabase.
 // Le montant est recalculé ici à partir des prix de la base : celui du navigateur n'est jamais cru.
 
@@ -13,6 +14,10 @@ const KEY = (Deno.env.get("SUMUP_API_KEY") ?? "").trim().replace(/^["']|["']$/g,
 const MERCHANT = (Deno.env.get("SUMUP_MERCHANT_CODE") ?? "").trim().replace(/^["']|["']$/g, "");
 // diagnostic sans secret : présence, longueur et début de la clé (« sup_sk_ » est commun à toutes les clés SumUp)
 console.log(`diag cle: ${KEY ? "presente" : "ABSENTE"} longueur=${KEY.length} debut=${KEY.slice(0, 7)} | code marchand: ${MERCHANT ? "present" : "ABSENT"} longueur=${MERCHANT.length}`);
+
+const RESEND = (Deno.env.get("RESEND_API_KEY") ?? "").trim();
+const NOTIF_FROM = (Deno.env.get("NOTIF_FROM") ?? "").trim() || "Boutique Fait main Fait coeur <onboarding@resend.dev>";
+const NOTIF_TO = (Deno.env.get("NOTIF_TO") ?? "").trim() || "FaitmainFaitcoeur@outlook.fr";
 
 const CORS = {
   "Access-Control-Allow-Origin": SITE,
@@ -93,7 +98,10 @@ async function creer(reference: string, token: string, codeBrut?: string) {
     code_carte: reduction > 0 ? code : "",
     total: aPayer,
   };
-  if (aPayer === 0) maj.statut = "Payée"; // la carte couvre tout : rien à payer par carte bancaire
+  if (aPayer === 0) { // la carte couvre tout : rien à payer par carte bancaire
+    if (!(await marquerPayee(cmd.id, maj))) return rep({ error: "Erreur" }, 500);
+    return rep({ gratuit: true });
+  }
   const pat = await sb(`commandes?id=eq.${cmd.id}&statut=eq.${encodeURIComponent("En attente de paiement")}`, {
     method: "PATCH",
     body: JSON.stringify(maj),
@@ -102,7 +110,6 @@ async function creer(reference: string, token: string, codeBrut?: string) {
     console.error("PATCH commande", pat.status, await pat.text());
     return rep({ error: "Erreur" }, 500);
   }
-  if (aPayer === 0) return rep({ gratuit: true });
 
   const s = await fetch(SUMUP, {
     method: "POST",
@@ -127,6 +134,55 @@ async function creer(reference: string, token: string, codeBrut?: string) {
   return rep({ url: j.hosted_checkout_url });
 }
 
+// E-mail à Isabelle quand une commande est payée (si RESEND_API_KEY est défini ; sinon rien, sans erreur)
+const h = (t: unknown) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+const eur = (n: unknown) => Number(n || 0).toFixed(2).replace(".", ",") + " €";
+async function notifier(cmd: Record<string, any>) {
+  if (!RESEND) return;
+  try {
+    const articles = (cmd.articles || []).map((a: any) => `<li>${h(a.nom)} : ${eur(a.prix)}</li>`).join("");
+    const html = `<h2>Nouvelle commande payée : ${h(cmd.reference)}</h2>
+<p><strong>Client :</strong> ${h(cmd.client) || "(non renseigné)"}<br>
+<strong>E-mail :</strong> ${h(cmd.email) || "(non renseigné)"}<br>
+<strong>Adresse :</strong><br>${h(cmd.adresse).replace(/\n/g, "<br>") || "(non renseignée)"}</p>
+<p><strong>Livraison :</strong> ${h(cmd.mode_livraison)}</p>
+<ul>${articles}</ul>
+<p>Articles : ${eur(cmd.sous_total)}<br>Livraison : ${eur(cmd.livraison)}${Number(cmd.reduction) > 0 ? `<br>Carte cadeau ${h(cmd.code_carte)} : −${eur(cmd.reduction)}` : ""}<br>
+<strong>Payé par carte : ${eur(cmd.total)}</strong></p>
+<p><a href="${SITE}/commandes.html">Voir la page Commandes</a></p>`;
+    const body: Record<string, unknown> = {
+      from: NOTIF_FROM, to: [NOTIF_TO],
+      subject: `Nouvelle commande ${cmd.reference} — ${cmd.client || "client"} — ${eur(Number(cmd.total))}`,
+      html,
+    };
+    if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(cmd.email || ""))) body.reply_to = cmd.email; // « Répondre » écrit au client
+    const r = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${RESEND}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) console.error("Resend", r.status, await r.text());
+  } catch (e) {
+    console.error("Notification", e);
+  }
+}
+
+// passe la commande en « Payée » une seule fois, puis prévient Isabelle
+async function marquerPayee(id: string, extra: Record<string, unknown> = {}) {
+  const r = await sb(`commandes?id=eq.${id}&statut=eq.${encodeURIComponent("En attente de paiement")}`, {
+    method: "PATCH",
+    headers: { Prefer: "return=representation" },
+    body: JSON.stringify({ ...extra, statut: "Payée" }),
+  });
+  if (!r.ok) {
+    console.error("PATCH commande", r.status, await r.text());
+    return false;
+  }
+  const lignes = await r.json();
+  if (lignes?.[0]) await notifier(lignes[0]);
+  return true;
+}
+
 async function webhook(id: string) {
   if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) return new Response(null, { status: 204 });
   // on ne croit jamais le message reçu : on interroge SumUp
@@ -139,7 +195,7 @@ async function webhook(id: string) {
   const r = await sb(`commandes?reference=eq.${reference}&select=id,total,statut`);
   const cmd = (await r.json())?.[0];
   if (cmd && cmd.statut === "En attente de paiement" && Math.abs(Number(cmd.total) - Number(c.amount)) < 0.011) {
-    await sb(`commandes?id=eq.${cmd.id}`, { method: "PATCH", body: JSON.stringify({ statut: "Payée" }) });
+    await marquerPayee(cmd.id);
   }
   return new Response(null, { status: 204 });
 }
