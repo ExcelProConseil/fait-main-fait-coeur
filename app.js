@@ -80,6 +80,20 @@
     }catch(e){}
   })();
 
+  // Boutique : bandeau défilant, texte modifiable depuis l'administration (vide = pas de bandeau)
+  var bd=document.getElementById("bandeau");
+  if(bd){
+    var poser=function(t){
+      t=String(t||"").replace(/\s+/g," ").trim();bd.hidden=!t;if(!t)return;
+      var sp=bd.querySelector("span");sp.textContent=t;sp.style.animationDuration=Math.max(14,Math.round(t.length*0.22))+"s"};
+    var DEF="FAIT MAIN FAIT CŒUR vous souhaite de belles fêtes de fin d’année.";
+    if(!OK)poser(DEF);
+    else fetch(cf.supabaseUrl+"/rest/v1/pages_texte?select=contenu&id=eq.bandeau",{headers:{apikey:cf.supabaseKey}})
+      .then(function(r){return r.ok?r.json():null})
+      .then(function(rows){if(rows)poser(rows[0]?rows[0].contenu:DEF)})
+      .catch(function(){});
+  }
+
   // Page À propos : texte modifiable depuis l'administration
   var apr=document.getElementById("texte-apropos");
   if(apr&&OK){

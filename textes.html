@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>Texte de la page À propos — FAIT MAIN FAIT CŒUR</title>
+<meta name="robots" content="noindex"><title>Textes du site — FAIT MAIN FAIT CŒUR</title>
 <link rel="icon" type="image/png" href="images/favicon.png">
 <link rel="stylesheet" href="style.css">
 <style>
@@ -14,7 +14,7 @@ textarea{width:100%;min-height:420px;line-height:1.5}
 code{background:var(--accent2);padding:1px 5px;border-radius:4px}
 </style></head>
 <body><header></header><main>
-<h1>Texte de la page « À propos »</h1>
+<h1>Textes du site</h1>
 <div id="msg"></div>
 <p id="config-ko" style="display:none">Supabase n'est pas encore configuré.</p>
 
@@ -33,6 +33,14 @@ code{background:var(--accent2);padding:1px 5px;border-radius:4px}
     <a class="btn small" href="statistiques.html">Statistiques →</a>
     <button class="btn small" id="quitter">Se déconnecter</button>
   </div>
+  <h2>Bandeau défilant de la page « Boutique »</h2>
+  <p>Ce texte défile en haut de la boutique. Changez-le quand vous voulez, puis cliquez sur « Enregistrer le bandeau ». Pour ne plus afficher de bandeau, videz la case et enregistrez.</p>
+  <input id="bandeau-texte" maxlength="250" style="width:100%;box-sizing:border-box" aria-label="Texte du bandeau">
+  <div class="barre">
+    <button class="btn" id="bandeau-enregistrer">Enregistrer le bandeau</button>
+    <a class="btn small" href="boutique.html" target="_blank" rel="noopener">Voir la boutique</a>
+  </div>
+  <h2>Texte de la page « À propos »</h2>
   <p>Modifiez le texte ci-dessous : l'aperçu à droite montre le résultat. La photo reste en bas de la page.</p>
   <ul>
     <li>Pour passer à un <strong>nouveau paragraphe</strong>, laissez une <strong>ligne vide</strong>.</li>
@@ -67,11 +75,20 @@ $("login").onsubmit=function(e){e.preventDefault();
     $("login").style.display="none";demarrer()})};
 $("quitter").onclick=function(){sb.auth.signOut().then(function(){location.reload()})};
 
+var BANDEAU="FAIT MAIN FAIT CŒUR vous souhaite de belles fêtes de fin d’année.";
+$("bandeau-enregistrer").onclick=function(){
+  var t=$("bandeau-texte").value.trim();
+  sb.from("pages_texte").upsert({id:"bandeau",contenu:t,maj:new Date().toISOString()}).then(function(r){
+    if(r.error){msg("Échec de l'enregistrement du bandeau (la commande SQL du bandeau a-t-elle été exécutée ?).",true);return}
+    msg(t?"Enregistré ✔ Le bandeau de la boutique est à jour.":"Enregistré ✔ Le bandeau n'est plus affiché.")})};
+
 function apercu(){$("apercu").innerHTML=window.fmfcTexte($("texte").value)}
 $("texte").oninput=apercu;
 
 function demarrer(){
   $("app").style.display="block";
+  sb.from("pages_texte").select("contenu").eq("id","bandeau").then(function(r){
+    $("bandeau-texte").value=r.data&&r.data[0]?r.data[0].contenu:BANDEAU});
   sb.from("pages_texte").select("contenu").eq("id","a-propos").then(function(r){
     if(r.error){msg("Impossible de charger le texte (la commande SQL des textes a-t-elle été exécutée ?).",true)}
     var c=r.data&&r.data[0]&&r.data[0].contenu&&r.data[0].contenu.trim();
