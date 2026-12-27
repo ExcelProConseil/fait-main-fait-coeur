@@ -175,30 +175,34 @@
   // Page panier
   var pe=document.getElementById("panier");
   if(pe){
-    var retrait=false,carte=null,coord={nom:"",adresse:"",email:""}; // carte : {code, dispo} une fois vérifiée par le serveur
+    var liv="locker",carte=null,coord={nom:"",adresse:"",email:"",tel:"",point:""}; // carte : {code, dispo} une fois vérifiée par le serveur
     var fmt=function(n){return n.toFixed(2).replace(".",",")+" €"};
     var rendrePanier=function(){
       var pn=lirePanier();
       if(!pn.length){pe.innerHTML='<p>Votre panier est vide.</p><a class="btn" href="boutique.html">Voir la boutique</a>';return}
       var sous=0;pn.forEach(function(l){sous+=l.prix*l.qte});
-      var port=retrait?0:4,total=sous+port;
+      var PORTS={locker:3,domicile:6,atelier:0},MODES={locker:"Mondial Relay - Locker/Point",domicile:"Mondial Relay - Domicile",atelier:"Retrait à l’atelier"};
+      var port=PORTS[liv],total=sous+port;
       var reduc=carte?Math.min(carte.dispo,sous):0,apayer=Math.round((total-reduc)*100)/100;
       pe.innerHTML='<table class="tbl"><thead><tr><th>Article</th><th>Prix</th><th></th></tr></thead><tbody>'+
         pn.map(function(l,i){return '<tr><td>'+esc(l.nom)+'</td><td>'+fmt(l.prix)+'</td><td><button class="q" data-a="x" data-i="'+i+'" title="Retirer">✕</button></td></tr>'}).join("")+
         '</tbody></table>'+
-        '<p><label><input type="radio" name="liv" value="mr"'+(retrait?'':' checked')+'> Livraison Mondial Relay : 4 €</label><br>'+
-        '<label><input type="radio" name="liv" value="at"'+(retrait?' checked':'')+'> Retrait directement à l’atelier : gratuit</label></p>'+
+        '<p><label><input type="radio" name="liv" value="locker"'+(liv==="locker"?' checked':'')+'> Livraison en Locker/Point Mondial Relay : 3 €</label><br>'+
+        '<label><input type="radio" name="liv" value="domicile"'+(liv==="domicile"?' checked':'')+'> Livraison à domicile via Mondial Relay : 6 €</label><br>'+
+        '<label><input type="radio" name="liv" value="atelier"'+(liv==="atelier"?' checked':'')+'> Retrait directement à l’atelier à Evreux (27) : Gratuit</label></p>'+
         '<fieldset class="coord"><legend>Vos coordonnées (obligatoires)</legend>'+
           '<label for="c-nom">Nom et prénom</label><input id="c-nom" autocomplete="name" maxlength="200" value="'+esc(coord.nom)+'">'+
           '<label for="c-adresse">Adresse postale</label><textarea id="c-adresse" rows="3" autocomplete="street-address" maxlength="500">'+esc(coord.adresse)+'</textarea>'+
           '<label for="c-email">E-mail</label><input id="c-email" type="email" autocomplete="email" maxlength="200" value="'+esc(coord.email)+'">'+
+          '<label for="c-tel">Téléphone (obligatoire pour les envois Mondial Relay)</label><input id="c-tel" type="tel" autocomplete="tel" maxlength="20" value="'+esc(coord.tel)+'">'+
+          '<label for="c-point">Nom du Locker/Point Mondial Relay souhaité</label><input id="c-point" maxlength="200" value="'+esc(coord.point)+'">'+
           '<small class="muted">Ces informations servent uniquement à traiter votre commande (voir les <a href="mentions.html">mentions légales</a>).</small></fieldset>'+
         (carte?'<p>Carte cadeau <strong>'+esc(carte.code)+'</strong> appliquée : −'+fmt(reduc)+' <button class="btn alt" id="retirer-carte" type="button">Retirer</button></p>':
           '<p><label for="codecarte">Carte cadeau ou bon d’achat : saisissez votre code</label><br><span class="row"><input id="codecarte" type="text" autocomplete="off" maxlength="24" placeholder="Votre code" style="max-width:220px"> <button class="btn alt" id="appliquer" type="button">Appliquer</button></span><br><span id="retour-carte" class="muted"></span></p>')+
         '<p>Sous-total : '+fmt(sous)+'<br>Livraison : '+fmt(port)+(carte?'<br>Carte cadeau (articles uniquement) : −'+fmt(reduc):'')+'<br><strong>Total à payer : '+fmt(apayer)+'</strong></p>'+
         '<div class="row"><button class="btn" id="cb">'+(apayer===0?'Valider ma commande (réglée par carte cadeau)':'Payer par carte bancaire (CB)')+'</button></div>'+
         '<p class="muted">Paiement sécurisé par carte bancaire (CB).</p>';
-      [["c-nom","nom"],["c-adresse","adresse"],["c-email","email"]].forEach(function(x){var e=document.getElementById(x[0]);if(e)e.oninput=function(){coord[x[1]]=e.value}});
+      [["c-nom","nom"],["c-adresse","adresse"],["c-email","email"],["c-tel","tel"],["c-point","point"]].forEach(function(x){var e=document.getElementById(x[0]);if(e)e.oninput=function(){coord[x[1]]=e.value}});
       var ba=document.getElementById("appliquer"),br=document.getElementById("retirer-carte");
       if(br)br.onclick=function(){carte=null;rendrePanier()};
       if(ba)ba.onclick=function(){
@@ -212,16 +216,19 @@
             if(j&&j.ok){carte={code:code,dispo:Number(j.disponible)};rendrePanier()}
             else{ret.textContent="Code inconnu ou carte déjà utilisée.";ba.disabled=false}})
           .catch(function(){ret.textContent="Vérification impossible pour le moment. Réessayez dans un instant.";ba.disabled=false})};
-      pe.querySelectorAll('input[name=liv]').forEach(function(r){r.onchange=function(){retrait=r.value==="at";rendrePanier()}});
+      pe.querySelectorAll('input[name=liv]').forEach(function(r){r.onchange=function(){liv=r.value;rendrePanier()}});
       pe.querySelectorAll(".q").forEach(function(b){b.onclick=function(){
         var p=lirePanier(),i=+b.dataset.i;
         if(b.dataset.a==="p")p[i].qte++;else if(b.dataset.a==="m")p[i].qte--;else p[i].qte=0;
         ecrirePanier(p.filter(function(l){return l.qte>0}));rendrePanier()}});
       var payer=function(){
-        var nom=coord.nom.trim(),adr=coord.adresse.trim(),mail=coord.email.trim();
+        var nom=coord.nom.trim(),adr=coord.adresse.trim(),mail=coord.email.trim(),tel=coord.tel.trim(),point=liv==="locker"?coord.point.trim():"";
         var manque=!nom?"c-nom":!adr?"c-adresse":!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)?"c-email":null;
         if(manque){alert(manque==="c-email"?"Merci d’indiquer une adresse e-mail valide.":"Merci de remplir vos coordonnées : nom et prénom, adresse postale et e-mail.");
           var ch=document.getElementById(manque);if(ch)ch.focus();return}
+        var chiffres=tel.replace(/\D/g,"").length;
+        if(liv!=="atelier"&&(chiffres<9||chiffres>15)){alert("Merci d’indiquer un numéro de téléphone valide : il est obligatoire pour les envois Mondial Relay.");document.getElementById("c-tel").focus();return}
+        if(liv==="locker"&&!point){alert("Merci d’indiquer le nom du Locker ou du Point Mondial Relay souhaité.");document.getElementById("c-point").focus();return}
         var b=document.getElementById("cb");if(b)b.disabled=true;
         var ref="FMFC-"+Date.now().toString(36).toUpperCase().slice(-5)+Math.random().toString(36).slice(2,5).toUpperCase();
         var tk=jeton();
@@ -230,7 +237,7 @@
         fetch(CONFIG.supabaseUrl+"/rest/v1/commandes",{method:"POST",
           headers:{apikey:CONFIG.supabaseKey,"Content-Type":"application/json",Prefer:"return=minimal"},
           body:JSON.stringify({reference:ref,token:tk,articles:pn.map(function(l){return {id:l.id,nom:l.nom,prix:l.prix,image:l.image||""}}),sous_total:sous,livraison:port,total:total,
-            mode_livraison:retrait?"Retrait à l’atelier":"Mondial Relay",client:nom,adresse:adr,email:mail})})
+            mode_livraison:MODES[liv],client:nom,adresse:adr,email:mail,telephone:tel,point_relais:point})})
           .then(function(r){return r.ok?null:r.json().catch(function(){return {}})})
           .then(function(err){
             if(err){

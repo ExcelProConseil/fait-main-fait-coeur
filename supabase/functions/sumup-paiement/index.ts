@@ -76,7 +76,9 @@ async function creer(reference: string, token: string, codeBrut?: string) {
     if (!(p >= 0)) return rep({ error: "Article introuvable" }, 422);
     sous += p;
   }
-  const livraison = String(cmd.mode_livraison).startsWith("Retrait") ? 0 : 4;
+  // atelier : gratuit ; Locker/Point : 3 € ; domicile : 6 € (« Mondial Relay » seul = ancienne version du panier : 4 €)
+  const mode = String(cmd.mode_livraison);
+  const livraison = mode.startsWith("Retrait") ? 0 : mode.includes("Domicile") ? 6 : mode.includes("Locker") ? 3 : 4;
   const total = Math.round((sous + livraison) * 100) / 100;
   if (!(total > 0)) return rep({ error: "Montant invalide" }, 422);
 
@@ -144,8 +146,9 @@ async function notifier(cmd: Record<string, any>) {
     const html = `<h2>Nouvelle commande payée : ${h(cmd.reference)}</h2>
 <p><strong>Client :</strong> ${h(cmd.client) || "(non renseigné)"}<br>
 <strong>E-mail :</strong> ${h(cmd.email) || "(non renseigné)"}<br>
+<strong>Téléphone :</strong> ${h(cmd.telephone) || "(non renseigné)"}<br>
 <strong>Adresse :</strong><br>${h(cmd.adresse).replace(/\n/g, "<br>") || "(non renseignée)"}</p>
-<p><strong>Livraison :</strong> ${h(cmd.mode_livraison)}</p>
+<p><strong>Livraison :</strong> ${h(cmd.mode_livraison)}${cmd.point_relais ? `<br><strong>Locker/Point souhaité :</strong> ${h(cmd.point_relais)}` : ""}</p>
 <ul>${articles}</ul>
 <p>Articles : ${eur(cmd.sous_total)}<br>Livraison : ${eur(cmd.livraison)}${Number(cmd.reduction) > 0 ? `<br>Carte cadeau ${h(cmd.code_carte)} : −${eur(cmd.reduction)}` : ""}<br>
 <strong>Payé par carte : ${eur(cmd.total)}</strong></p>
